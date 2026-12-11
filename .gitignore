@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.env
+.env.local
+*.log
+server/data/
+server/uploads/
+client/dist/
+coverage/
+server/tests/.pg.json
+.DS_Store

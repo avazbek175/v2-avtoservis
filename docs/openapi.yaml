@@ -1,0 +1,2274 @@
+openapi: 3.0.3
+info:
+  title: AvtoServis v2 API
+  version: 2.0.0
+  description: |
+    AvtoServis boshqaruv tizimining HTTP API'si.
+
+    **Autentifikatsiya:** login javobidagi `token` ni `Authorization: Bearer <token>`
+    sifatida yuboring yoki brauzer cookie'sidan (`avtoservis_token`) foydalaning.
+    Admin endpointlari uchun rol/ruxsat talab qilinadi.
+
+    **Xatolar:** barcha xatolar `{ "error": string, "code"?: string, "details"?: any }`
+    formatida qaytadi. Pul qiymatlari valyuta bilan birga, valyutalar hech qachon
+    aralashtirilmaydi.
+  contact:
+    name: AvtoServis
+servers:
+  - url: http://localhost:4000
+    description: Lokal API
+  - url: /
+    description: Production (bir domen)
+
+tags:
+  - name: Auth
+  - name: Public
+  - name: Media
+  - name: Admin
+  - name: Admin — Settings
+  - name: Admin — Services
+  - name: Admin — Worklogs
+  - name: Admin — Debts
+  - name: Admin — Expenses
+  - name: Admin — Inventory
+  - name: Admin — Users
+  - name: Admin — Applications
+  - name: Admin — Audit
+  - name: Ops
+
+security:
+  - bearerAuth: []
+  - cookieAuth: []
+
+paths:
+  # ─────────────────────────────────────────────────────────────── Auth
+  /api/auth/login:
+    post:
+      tags: [Auth]
+      summary: Tizimga kirish
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: { type: string, example: admin }
+                password: { type: string, format: password }
+      responses:
+        "200":
+          description: Muvaffaqiyatli login (cookie ham o'rnatiladi)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LoginResponse" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
+  /api/auth/logout:
+    post:
+      tags: [Auth]
+      summary: Sessiyani yopish
+      responses:
+        "204": { description: Sessiya bekor qilindi }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/auth/me:
+    get:
+      tags: [Auth]
+      summary: Joriy foydalanuvchi
+      responses:
+        "200":
+          description: Foydalanuvchi ma'lumotlari
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user: { $ref: "#/components/schemas/Me" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/auth/setup-status:
+    get:
+      tags: [Auth]
+      summary: Tizim sozlanganligini tekshirish
+      security: []
+      responses:
+        "200":
+          description: Setup holati
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  needsSetup: { type: boolean }
+                  requiresSecret: { type: boolean }
+                  setupAllowed: { type: boolean }
+
+  /api/auth/setup:
+    post:
+      tags: [Auth]
+      summary: Birinchi super adminni yaratish
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [fullName, username, password]
+              properties:
+                secret: { type: string, description: "SETUP_SECRET (production'da majburiy)" }
+                fullName: { type: string }
+                username: { type: string }
+                email: { type: string, format: email, nullable: true }
+                password: { type: string, format: password, minLength: 8 }
+      responses:
+        "201":
+          description: Super admin yaratildi
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LoginResponse" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /api/auth/apply:
+    post:
+      tags: [Auth]
+      summary: Usta bo'lish uchun ariza yuborish
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [fullName, phone, username, password]
+              properties:
+                fullName: { type: string }
+                phone: { type: string }
+                email: { type: string, format: email, nullable: true }
+                username: { type: string }
+                password: { type: string, format: password, minLength: 8 }
+                specialty: { type: string }
+                message: { type: string }
+      responses:
+        "201":
+          description: Ariza qabul qilindi
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+                  message: { type: string }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  # ───────────────────────────────────────────────────────────── Public
+  /api/public/settings:
+    get:
+      tags: [Public]
+      summary: Ommaviy sozlamalar
+      security: []
+      responses:
+        "200":
+          description: Sayt sozlamalari (worklog faqat `public_show` bilan)
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+
+  /api/public/services:
+    get:
+      tags: [Public]
+      summary: Faol xizmatlar
+      security: []
+      responses:
+        "200":
+          description: Xizmatlar ro'yxati
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Service" }
+
+  /api/public/services/{id}:
+    get:
+      tags: [Public]
+      summary: Xizmat tafsiloti
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Xizmat
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Service" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/public/worklogs:
+    get:
+      tags: [Public]
+      summary: Ommaviy ishlar galereyasi
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - name: pageSize
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 12 }
+      responses:
+        "200":
+          description: Faqat `is_public` va `Tugallangan` ishlar
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/PublicWorklog" }
+                  pagination: { $ref: "#/components/schemas/Pagination" }
+
+  /api/public/worklogs/{id}:
+    get:
+      tags: [Public]
+      summary: Ommaviy ish tafsiloti
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Ish
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PublicWorklog" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  # ────────────────────────────────────────────────────────────── Media
+  /api/media/{filename}:
+    get:
+      tags: [Media]
+      summary: Ommaviy faylni olish
+      security: []
+      parameters:
+        - name: filename
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Fayl oqimi
+          content:
+            image/*: {}
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/workimages/{filename}:
+    get:
+      tags: [Media]
+      summary: Private ish rasmini olish
+      description: >
+        Rasm egasi (usta) yoki super admin, shuningdek `is_public` va
+        `Tugallangan` ish rasmlari uchun ochiq.
+      parameters:
+        - name: filename
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Rasm oqimi
+          content:
+            image/*: {}
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  # ────────────────────────────────────────────────────────────── Admin
+  /api/admin/dashboard:
+    get:
+      tags: [Admin]
+      summary: Boshqaruv paneli statistikasi
+      responses:
+        "200":
+          description: Yig'ma statistika
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Dashboard" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/admin/change-password:
+    post:
+      tags: [Admin]
+      summary: Parolni o'zgartirish
+      description: Muvaffaqiyatdan so'ng barcha sessiyalar bekor qilinadi va cookie tozalanadi.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [currentPassword, newPassword]
+              properties:
+                currentPassword: { type: string, format: password }
+                newPassword: { type: string, format: password, minLength: 8 }
+      responses:
+        "200":
+          description: Parol yangilandi
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  message: { type: string }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/admin/uploads:
+    post:
+      tags: [Media]
+      summary: Ommaviy rasm yuklash
+      description: "Faqat `services`, `oils`, `promotions`, `gallery` prefikslari."
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+                prefix:
+                  type: string
+                  enum: [services, oils, promotions, gallery]
+                  default: gallery
+      responses:
+        "201":
+          description: Yuklangan media
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Media" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+
+  /api/admin/media:
+    get:
+      tags: [Media]
+      summary: Media kutubxonasi
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string }
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: Media ro'yxati
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Media" }
+                  pagination: { $ref: "#/components/schemas/Pagination" }
+
+  /api/admin/media/{id}:
+    delete:
+      tags: [Media]
+      summary: Media faylini o'chirish
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "204": { description: O'chirildi }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  # ───────────────────────────────────────────────────────────── Settings
+  /api/admin/settings:
+    get:
+      tags: [Admin — Settings]
+      summary: Barcha sozlamalar (default + saqlangan)
+      responses:
+        "200":
+          description: Sozlamalar xaritasi
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Settings" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /api/admin/settings/{key}:
+    parameters:
+      - name: key
+        in: path
+        required: true
+        schema:
+          type: string
+          enum: [site, hero, about, contact, design, footer, worklog]
+    get:
+      tags: [Admin — Settings]
+      summary: Bitta sozlama bo'limi
+      responses:
+        "200":
+          description: Sozlama qiymati
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      tags: [Admin — Settings]
+      summary: Sozlama bo'limini saqlash
+      description: "`worklog` bo'limi faqat super admin uchun."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [value]
+              properties:
+                value: { type: object, additionalProperties: true }
+      responses:
+        "200":
+          description: Saqlangan qiymat
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  # ───────────────────────────────────────────────────────────── Services
+  /api/admin/services:
+    get:
+      tags: [Admin — Services]
+      summary: Barcha xizmatlar
+      responses:
+        "200":
+          description: Xizmatlar
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Service" }
+    post:
+      tags: [Admin — Services]
+      summary: Xizmat yaratish
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ServiceInput" }
+      responses:
+        "201":
+          description: Yaratilgan xizmat
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Service" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+
+  /api/admin/services/reorder:
+    patch:
+      tags: [Admin — Services]
+      summary: Xizmatlar tartibini o'zgartirish
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids]
+              properties:
+                ids:
+                  type: array
+                  items: { type: integer }
+      responses:
+        "200":
+          description: Saqlandi
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+
+  /api/admin/services/{id}:
+    put:
+      tags: [Admin — Services]
+      summary: Xizmatni tahrirlash
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ServiceUpdate" }
+      responses:
+        "200":
+          description: Yangilangan xizmat
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Service" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [Admin — Services]
+      summary: Xizmatni o'chirish
+      description: Tarixda ishlatilgan xizmat o'chirilmaydi (`SERVICE_IN_USE`).
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "204": { description: O'chirildi }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  # ───────────────────────────────────────────────────────────── Worklogs
+  /api/admin/worklogs:
+    get:
+      tags: [Admin — Worklogs]
+      summary: Ish yozuvlari ro'yxati
+      description: Usta faqat o'z yozuvlarini ko'radi.
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string }
+        - name: service_type
+          in: query
+          schema: { type: string }
+        - name: status
+          in: query
+          schema: { type: string, enum: [Jarayonda, Tugallangan] }
+        - name: date_from
+          in: query
+          schema: { type: string, example: "2026-01-01" }
+        - name: date_to
+          in: query
+          schema: { type: string, example: "2026-12-31" }
+        - name: master_id
+          in: query
+          schema: { type: integer }
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: Ro'yxat
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Worklog" }
+                  pagination: { $ref: "#/components/schemas/Pagination" }
+    post:
+      tags: [Admin — Worklogs]
+      summary: Ish yozuvini yaratish
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WorklogInput" }
+      responses:
+        "201":
+          description: Yaratilgan ish (materiallar va ombor atomar)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorklogDetail" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /api/admin/worklogs/stats:
+    get:
+      tags: [Admin — Worklogs]
+      summary: Ish daromadlari statistikasi (valyuta bo'yicha)
+      parameters:
+        - name: master_id
+          in: query
+          schema: { type: integer }
+      responses:
+        "200":
+          description: UZS/USD alohida
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorklogStats" }
+
+  /api/admin/worklogs/services:
+    get:
+      tags: [Admin — Worklogs]
+      summary: Faol xizmatlar (select uchun)
+      responses:
+        "200":
+          description: "`{ id, name }` ro'yxati"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id: { type: integer }
+                    name: { type: string }
+
+  /api/admin/worklogs/{id}:
+    get:
+      tags: [Admin — Worklogs]
+      summary: Ish tafsiloti
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Ish, rasmlar va materiallar
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorklogDetail" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      tags: [Admin — Worklogs]
+      summary: Ish yozuvini tahrirlash
+      description: Materiallar qayta yoziladi; avvalgi sarf omborga qaytariladi.
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WorklogUpdate" }
+      responses:
+        "200":
+          description: Yangilangan ish
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorklogDetail" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    delete:
+      tags: [Admin — Worklogs]
+      summary: Ish yozuvini o'chirish
+      description: Materiallar omborga qaytariladi, rasmlar fayldan o'chiriladi.
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "204": { description: O'chirildi }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /api/admin/worklogs/{id}/images:
+    post:
+      tags: [Admin — Worklogs]
+      summary: Ishga rasm yuklash
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                files:
+                  type: array
+                  items: { type: string, format: binary }
+                file:
+                  type: array
+                  items: { type: string, format: binary }
+      responses:
+        "201":
+          description: Yuklangan rasmlar
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/WorklogImage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+
+  /api/admin/worklogs/images/{imageId}:
+    delete:
+      tags: [Admin — Worklogs]
+      summary: Ish rasmini o'chirish
+      parameters:
+        - name: imageId
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "204": { description: O'chirildi }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  # ───────────────────────────────────────────────────────────── Debts
+  /api/admin/debts:
+    get:
+      tags: [Admin — Debts]
+      summary: Qarzlar ro'yxati
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string }
+        - name: status
+          in: query
+          schema: { type: string, enum: [unpaid, partially_paid, paid] }
+        - name: currency
+          in: query
+          schema: { type: string, enum: [UZS, USD] }
+        - name: archived
+          in: query
+          schema: { type: string, enum: ["true", "false", "all"], default: "false" }
+        - name: sort
+          in: query
+          schema: { type: string, enum: [created_at, debt_amount, paid_amount, remaining_amount], default: created_at }
+        - name: order
+          in: query
+          schema: { type: string, enum: [asc, desc], default: desc }
+        - name: date_from
+          in: query
+          schema: { type: string }
+        - name: date_to
+          in: query
+          schema: { type: string }
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: Qarzlar
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Debt" }
+                  pagination: { $ref: "#/components/schemas/Pagination" }
+    post:
+      tags: [Admin — Debts]
+      summary: Qarz yaratish
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DebtInput" }
+      responses:
+        "201":
+          description: Yaratilgan qarz
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DebtDetail" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+
+  /api/admin/debts/stats:
+    get:
+      tags: [Admin — Debts]
+      summary: Qarz statistikasi (valyuta bo'yicha)
+      responses:
+        "200":
+          description: UZS/USD alohida
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CurrencyTotals" }
+
+  /api/admin/debts/export:
+    get:
+      tags: [Admin — Debts]
+      summary: Qarzlarni eksport qilish
+      parameters:
+        - name: format
+          in: query
+          schema: { type: string, enum: [csv, xlsx], default: csv }
+        - name: archived
+          in: query
+          schema: { type: string, enum: ["true", "false", "all"], default: "false" }
+        - name: status
+          in: query
+          schema: { type: string, enum: [unpaid, partially_paid, paid] }
+        - name: currency
+          in: query
+          schema: { type: string, enum: [UZS, USD] }
+        - name: q
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: CSV yoki XLSX fayl
+          content:
+            text/csv: {}
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet: {}
+
+  /api/admin/debts/{id}:
+    get:
+      tags: [Admin — Debts]
+      summary: Qarz tafsiloti
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: To'lovlar va audit bilan
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DebtDetail" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      tags: [Admin — Debts]
+      summary: Qarzni tahrirlash
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DebtUpdate" }
+      responses:
+        "200":
+          description: Yangilangan qarz
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DebtDetail" }
+        "409": { $ref: "#/components/responses/Conflict" }
+    delete:
+      tags: [Admin — Debts]
+      summary: Qarzni arxivlash
+      description: Faqat qoldiq 0 bo'lsa. Pass-key talab qilinadi.
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/PassKey"
+      responses:
+        "204": { description: Arxivlandi }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /api/admin/debts/{id}/payments:
+    post:
+      tags: [Admin — Debts]
+      summary: Qarzga to'lov qo'shish
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amount]
+              properties:
+                amount: { oneOf: [{ type: number }, { type: string }] }
+                currency: { type: string, enum: [UZS, USD] }
+                note: { type: string }
+      responses:
+        "201":
+          description: Yangilangan qarz
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DebtDetail" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /api/admin/debts/{id}/mark-paid:
+    post:
+      tags: [Admin — Debts]
+      summary: Qoldiqni to'langan deb belgilash
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Yangilangan qarz
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DebtDetail" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+
+  /api/admin/debts/{id}/purge:
+    post:
+      tags: [Admin — Debts]
+      summary: Qarzni butunlay o'chirish
+      description: Faqat super admin, to'lov tarixi bo'lmasa. Pass-key talab qilinadi.
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/PassKey"
+      responses:
+        "204": { description: O'chirildi }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  # ─────────────────────────────────────────────────────────── Expenses
+  /api/admin/expenses:
+    get:
+      tags: [Admin — Expenses]
+      summary: Xarajatlar ro'yxati
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string }
+        - name: status
+          in: query
+          schema: { type: string, enum: [unpaid, partially_paid, paid] }
+        - name: archived
+          in: query
+          schema: { type: string, enum: ["true", "false", "all"], default: "false" }
+        - name: category
+          in: query
+          schema: { type: string }
+        - name: currency
+          in: query
+          schema: { type: string, enum: [UZS, USD] }
+        - name: master_id
+          in: query
+          schema: { type: integer }
+        - name: supplier
+          in: query
+          schema: { type: string }
+        - name: date_from
+          in: query
+          schema: { type: string }
+        - name: date_to
+          in: query
+          schema: { type: string }
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: Xarajatlar
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Expense" }
+                  pagination: { $ref: "#/components/schemas/Pagination" }
+    post:
+      tags: [Admin — Expenses]
+      summary: Xarajat yaratish
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ExpenseInput" }
+      responses:
+        "201":
+          description: Yaratilgan xarajat
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ExpenseDetail" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+
+  /api/admin/expenses/stats:
+    get:
+      tags: [Admin — Expenses]
+      summary: Xarajat statistikasi (valyuta bo'yicha)
+      responses:
+        "200":
+          description: UZS/USD alohida
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CurrencyTotals" }
+
+  /api/admin/expenses/export:
+    get:
+      tags: [Admin — Expenses]
+      summary: Xarajatlarni CSV eksport qilish
+      responses:
+        "200":
+          description: CSV fayl
+          content:
+            text/csv: {}
+
+  /api/admin/expenses/{id}:
+    get:
+      tags: [Admin — Expenses]
+      summary: Xarajat tafsiloti
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: To'lovlar va audit bilan
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ExpenseDetail" }
+    put:
+      tags: [Admin — Expenses]
+      summary: Xarajatni tahrirlash
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ExpenseUpdate" }
+      responses:
+        "200":
+          description: Yangilangan xarajat
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ExpenseDetail" }
+        "409": { $ref: "#/components/responses/Conflict" }
+    delete:
+      tags: [Admin — Expenses]
+      summary: Xarajatni arxivlash
+      description: Faqat qoldiq 0 bo'lsa. Pass-key talab qilinadi.
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/PassKey"
+      responses:
+        "204": { description: Arxivlandi }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /api/admin/expenses/{id}/payments:
+    post:
+      tags: [Admin — Expenses]
+      summary: Xarajatga to'lov qo'shish
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amount]
+              properties:
+                amount: { oneOf: [{ type: number }, { type: string }] }
+                currency: { type: string, enum: [UZS, USD] }
+                note: { type: string }
+      responses:
+        "201":
+          description: Yangilangan xarajat
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ExpenseDetail" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+
+  /api/admin/expenses/{id}/payments/{paymentId}/void:
+    post:
+      tags: [Admin — Expenses]
+      summary: To'lovni bekor qilish (void)
+      description: To'lov o'chirilmaydi; `voidedAt` bilan belgilanadi.
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - name: paymentId
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string, maxLength: 500 }
+      responses:
+        "200":
+          description: Yangilangan xarajat
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ExpenseDetail" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /api/admin/expenses/{id}/mark-paid:
+    post:
+      tags: [Admin — Expenses]
+      summary: Qoldiqni to'langan deb belgilash
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Yangilangan xarajat
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ExpenseDetail" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+
+  # ────────────────────────────────────────────────────────── Inventory
+  /api/admin/inventory/stats:
+    get:
+      tags: [Admin — Inventory]
+      summary: Ombor statistikasi
+      responses:
+        "200":
+          description: Mahsulotlar, kam qoldiq, qiymat
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InventoryStats" }
+
+  /api/admin/inventory/low-stock:
+    get:
+      tags: [Admin — Inventory]
+      summary: Kam qoldiqli mahsulotlar
+      responses:
+        "200":
+          description: Mahsulotlar
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/InventoryProduct" }
+
+  /api/admin/inventory/products:
+    get:
+      tags: [Admin — Inventory]
+      summary: Mahsulotlar ro'yxati
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string }
+        - name: type
+          in: query
+          schema: { type: string, enum: [oil, filter, part] }
+        - name: active
+          in: query
+          schema: { type: string, enum: ["true", "false", "all"], default: "true" }
+        - name: low_stock
+          in: query
+          schema: { type: string, enum: ["true", "false"] }
+        - name: currency
+          in: query
+          schema: { type: string, enum: [UZS, USD] }
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: Mahsulotlar
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/InventoryProduct" }
+                  pagination: { $ref: "#/components/schemas/Pagination" }
+    post:
+      tags: [Admin — Inventory]
+      summary: Mahsulot yaratish
+      description: Boshlang'ich qoldiq bo'lsa `purchase` harakati yaratiladi.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/InventoryProductInput" }
+      responses:
+        "201":
+          description: Yaratilgan mahsulot
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InventoryProduct" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+
+  /api/admin/inventory/products/bulk:
+    post:
+      tags: [Admin — Inventory]
+      summary: Bir nechta mahsulot yaratish (maks. 20)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [products]
+              properties:
+                products:
+                  type: array
+                  maxItems: 20
+                  items: { $ref: "#/components/schemas/InventoryProductInput" }
+      responses:
+        "201":
+          description: Yaratilgan mahsulotlar
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/InventoryProduct" }
+
+  /api/admin/inventory/products/{id}:
+    get:
+      tags: [Admin — Inventory]
+      summary: Mahsulot va oxirgi harakatlar
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: "`{ product, movements }`"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProductDetail" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [Admin — Inventory]
+      summary: Mahsulotni tahrirlash
+      description: Qoldiqni bu yerda o'zgartirib bo'lmaydi (`STOCK_EDIT_FORBIDDEN`).
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/InventoryProductUpdate" }
+      responses:
+        "200":
+          description: Yangilangan mahsulot va harakatlar
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProductDetail" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "409": { $ref: "#/components/responses/Conflict" }
+    delete:
+      tags: [Admin — Inventory]
+      summary: Mahsulotni o'chirish
+      description: Faqat qoldiq 0 bo'lsa; aks holda arxivlang (`PRODUCT_HAS_STOCK`).
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "204": { description: O'chirildi }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /api/admin/inventory/products/{id}/stock-in:
+    post:
+      tags: [Admin — Inventory]
+      summary: Omborga kirim
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [quantity]
+              properties:
+                quantity: { oneOf: [{ type: number }, { type: string }] }
+                unitCost: { oneOf: [{ type: number }, { type: string }] }
+                note: { type: string }
+                supplier: { type: string }
+      responses:
+        "200":
+          description: Yangilangan mahsulot va harakatlar
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProductDetail" }
+
+  /api/admin/inventory/products/{id}/consume:
+    post:
+      tags: [Admin — Inventory]
+      summary: Ombordan sarf
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [quantity]
+              properties:
+                quantity: { oneOf: [{ type: number }, { type: string }] }
+                note: { type: string }
+                worklogId: { type: integer }
+      responses:
+        "200":
+          description: Yangilangan mahsulot va harakatlar
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProductDetail" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+
+  /api/admin/inventory/products/{id}/adjust:
+    post:
+      tags: [Admin — Inventory]
+      summary: Qoldiqni tuzatish
+      description: "`currentQuantity` (yangi qoldiq) YOKI `quantity` (delta) — faqat bittasi."
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string }
+                currentQuantity: { oneOf: [{ type: number }, { type: string }] }
+                quantity: { oneOf: [{ type: number }, { type: string }] }
+      responses:
+        "200":
+          description: Yangilangan mahsulot va harakatlar
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProductDetail" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+
+  /api/admin/inventory/products/{id}/archive:
+    post:
+      tags: [Admin — Inventory]
+      summary: Mahsulotni arxivlash
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Yangilangan mahsulot
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProductDetail" }
+
+  /api/admin/inventory/products/{id}/restore:
+    post:
+      tags: [Admin — Inventory]
+      summary: Arxivdan tiklash
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Yangilangan mahsulot
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProductDetail" }
+
+  /api/admin/inventory/movements:
+    get:
+      tags: [Admin — Inventory]
+      summary: Ombor harakatlari jurnali
+      parameters:
+        - name: product_id
+          in: query
+          schema: { type: integer }
+        - name: movement_type
+          in: query
+          schema: { type: string, enum: [purchase, consumption, adjustment] }
+        - name: date_from
+          in: query
+          schema: { type: string }
+        - name: date_to
+          in: query
+          schema: { type: string }
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: Harakatlar
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/InventoryMovement" }
+                  pagination: { $ref: "#/components/schemas/Pagination" }
+
+  /api/admin/inventory/audit:
+    get:
+      tags: [Admin — Inventory]
+      summary: Ombor audit jurnali
+      parameters:
+        - name: product_id
+          in: query
+          schema: { type: integer }
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: Audit yozuvlari
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/AuditEntry" }
+                  pagination: { $ref: "#/components/schemas/Pagination" }
+
+  /api/admin/inventory/export/products:
+    get:
+      tags: [Admin — Inventory]
+      summary: Mahsulotlarni CSV eksport qilish
+      responses:
+        "200":
+          description: CSV fayl
+          content:
+            text/csv: {}
+
+  /api/admin/inventory/export/movements:
+    get:
+      tags: [Admin — Inventory]
+      summary: Harakatlarni CSV eksport qilish
+      responses:
+        "200":
+          description: CSV fayl
+          content:
+            text/csv: {}
+
+  # ───────────────────────────────────────────────────────────── Users
+  /api/admin/users:
+    get:
+      tags: [Admin — Users]
+      summary: Foydalanuvchilar ro'yxati
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string }
+        - name: active
+          in: query
+          schema: { type: string, enum: ["true", "false"] }
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: Foydalanuvchilar
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/User" }
+                  pagination: { $ref: "#/components/schemas/Pagination" }
+    post:
+      tags: [Admin — Users]
+      summary: Usta yaratish
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [fullName, username, password]
+              properties:
+                fullName: { type: string }
+                username: { type: string }
+                email: { type: string, format: email, nullable: true }
+                password: { type: string, format: password, minLength: 8 }
+                permissions:
+                  type: array
+                  items: { $ref: "#/components/schemas/Permission" }
+      responses:
+        "201":
+          description: Yaratilgan foydalanuvchi
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /api/admin/users/{id}:
+    put:
+      tags: [Admin — Users]
+      summary: Foydalanuvchini tahrirlash
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                fullName: { type: string }
+                email: { type: string, format: email, nullable: true }
+                password: { type: string, format: password, minLength: 8 }
+                permissions:
+                  type: array
+                  items: { $ref: "#/components/schemas/Permission" }
+                isActive: { type: boolean }
+      responses:
+        "200":
+          description: Yangilangan foydalanuvchi
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+    delete:
+      tags: [Admin — Users]
+      summary: Foydalanuvchini o'chirish
+      description: Ish tarixi mavjud bo'lsa o'chirilmaydi (`USER_HAS_HISTORY`).
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "204": { description: O'chirildi }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  # ──────────────────────────────────────────────────────── Applications
+  /api/admin/applications:
+    get:
+      tags: [Admin — Applications]
+      summary: Usta arizalari
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string, enum: [pending, approved, rejected] }
+        - name: q
+          in: query
+          schema: { type: string }
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: Arizalar
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Application" }
+                  pagination: { $ref: "#/components/schemas/Pagination" }
+
+  /api/admin/applications/{id}/approve:
+    post:
+      tags: [Admin — Applications]
+      summary: Arizani tasdiqlash
+      description: Foydalanuvchi `master` sifatida yaratiladi (`worklogs` ruxsati bilan).
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "201":
+          description: Yaratilgan foydalanuvchi
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /api/admin/applications/{id}/reject:
+    post:
+      tags: [Admin — Applications]
+      summary: Arizani rad etish
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string, maxLength: 500 }
+      responses:
+        "200":
+          description: Rad etildi
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  # ───────────────────────────────────────────────────────────── Audit
+  /api/admin/audit:
+    get:
+      tags: [Admin — Audit]
+      summary: Umumiy audit jurnali
+      description: >
+        Super admin barcha manbalarni, usta esa faqat `debt` manbasini
+        (`debts` ruxsati bilan) o'qiy oladi.
+      parameters:
+        - name: source
+          in: query
+          schema: { type: string, enum: [debt, expense, inventory], default: debt }
+        - name: record_id
+          in: query
+          schema: { type: integer }
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: Audit yozuvlari (`source`, `recordId` bilan)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/AuditItem" }
+                  pagination: { $ref: "#/components/schemas/Pagination" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  # ───────────────────────────────────────────────────────────── Ops
+  /api/health:
+    get:
+      tags: [Ops]
+      summary: Liveness probe
+      security: []
+      responses:
+        "200":
+          description: Server tirik
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: ok }
+
+  /api/admin/health:
+    get:
+      tags: [Ops]
+      summary: Batafsil health (super admin)
+      responses:
+        "200":
+          description: DB, sxema, storage holati
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+
+  /api/admin/diagnostics/reset:
+    post:
+      tags: [Ops]
+      summary: DB query hisoblagichini tiklash
+      responses:
+        "200":
+          description: Tiklandi
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: avtoservis_token
+
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer, minimum: 1 }
+    Page:
+      name: page
+      in: query
+      schema: { type: integer, minimum: 1, default: 1 }
+    PageSize:
+      name: pageSize
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 200, default: 20 }
+    PassKey:
+      name: X-Debt-Pass-Key
+      in: header
+      required: true
+      description: "`DEBT_DELETE_PASS_KEY` qiymati. Body'dagi `pass_key` ham qabul qilinadi."
+      schema: { type: string, format: password }
+
+  responses:
+    BadRequest:
+      description: Noto'g'ri so'rov / validatsiya xatosi
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+    Unauthorized:
+      description: Autentifikatsiya talab qilinadi
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+    Forbidden:
+      description: Ruxsat yo'q yoki noto'g'ri pass-key
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+    NotFound:
+      description: Topilmadi
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+    Conflict:
+      description: Holat ziddiyati (arxiv, valyuta, tarix va h.k.)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+    TooManyRequests:
+      description: Rate limit oshib ketdi
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+    ServiceUnavailable:
+      description: DB tayyor emas yoki sozlama yo'q
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+
+  schemas:
+    ApiError:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
+        code: { type: string }
+        details: {}
+
+    Pagination:
+      type: object
+      required: [page, pageSize, total, totalPages]
+      properties:
+        page: { type: integer }
+        pageSize: { type: integer }
+        total: { type: integer }
+        totalPages: { type: integer }
+
+    Permission:
+      type: string
+      enum: [worklogs, debts, settings, media, services]
+
+    Currency:
+      type: string
+      enum: [UZS, USD]
+
+    Status:
+      type: string
+      enum: [unpaid, partially_paid, paid]
+
+    User:
+      type: object
+      required: [id, fullName, username, role, permissions, isActive]
+      properties:
+        id: { type: integer }
+        fullName: { type: string }
+        username: { type: string }
+        email: { type: string, nullable: true }
+        role: { type: string, enum: [super_admin, master] }
+        permissions:
+          type: array
+          items: { $ref: "#/components/schemas/Permission" }
+        isActive: { type: boolean }
+        createdAt: { type: string }
+
+    Me:
+      allOf:
+        - $ref: "#/components/schemas/User"
+        - type: object
+          properties:
+            isSuperAdmin: { type: boolean }
+
+    LoginResponse:
+      type: object
+      required: [user, token, expiresAt]
+      properties:
+        user: { $ref: "#/components/schemas/Me" }
+        token: { type: string }
+        expiresAt: { type: integer }
+
+    Service:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        description: { type: string }
+        benefits:
+          type: array
+          items: { type: string }
+        image: { type: string, nullable: true }
+        icon: { type: string, nullable: true }
+        price: { type: string, nullable: true, description: "Legacy erkin matn narx" }
+        priceAmount: { type: number, nullable: true }
+        priceCurrency: { $ref: "#/components/schemas/Currency" }
+        sortOrder: { type: integer }
+        isActive: { type: boolean }
+        createdAt: { type: string }
+
+    ServiceInput:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string }
+        description: { type: string }
+        benefits:
+          type: array
+          items: { type: string }
+        image: { type: string, nullable: true }
+        icon: { type: string, nullable: true }
+        price: { type: string, nullable: true }
+        priceAmount: { oneOf: [{ type: number }, { type: string }], nullable: true }
+        priceCurrency: { $ref: "#/components/schemas/Currency" }
+        sortOrder: { type: integer }
+        isActive: { type: boolean }
+
+    ServiceUpdate:
+      type: object
+      description: Barcha maydonlar ixtiyoriy (partial). `priceAmount` va `priceCurrency` birga yuborilishi kerak.
+      properties:
+        name: { type: string }
+        description: { type: string }
+        benefits:
+          type: array
+          items: { type: string }
+        image: { type: string, nullable: true }
+        icon: { type: string, nullable: true }
+        price: { type: string, nullable: true }
+        priceAmount: { oneOf: [{ type: number }, { type: string }], nullable: true }
+        priceCurrency: { $ref: "#/components/schemas/Currency" }
+        sortOrder: { type: integer }
+        isActive: { type: boolean }
+
+    Settings:
+      type: object
+      additionalProperties: true
+      description: "`site`, `hero`, `about`, `contact`, `design`, `footer`, `worklog` bo'limlari"
+
+    WorklogImage:
+      type: object
+      properties:
+        id: { type: integer }
+        workLogId: { type: integer }
+        url: { type: string }
+        originalFilename: { type: string }
+        createdAt: { type: string }
+
+    WorklogMaterial:
+      type: object
+      properties:
+        id: { type: integer }
+        productId: { type: integer, nullable: true }
+        productName: { type: string }
+        productType: { type: string }
+        productUnit: { type: string }
+        quantity: { type: number }
+
+    Worklog:
+      type: object
+      properties:
+        id: { type: integer }
+        masterId: { type: integer }
+        masterName: { type: string, nullable: true }
+        title: { type: string }
+        customerName: { type: string }
+        customerPhone: { type: string }
+        carMake: { type: string }
+        carModel: { type: string }
+        carPlate: { type: string }
+        carYear: { type: string, nullable: true }
+        serviceType: { type: string }
+        description: { type: string }
+        startDate: { type: string, nullable: true }
+        endDate: { type: string, nullable: true }
+        price: { type: number }
+        currency: { $ref: "#/components/schemas/Currency" }
+        status: { type: string, enum: [Jarayonda, Tugallangan] }
+        isPublic: { type: boolean }
+        notes: { type: string }
+        createdAt: { type: string }
+        updatedAt: { type: string }
+
+    WorklogDetail:
+      allOf:
+        - $ref: "#/components/schemas/Worklog"
+        - type: object
+          properties:
+            images:
+              type: array
+              items: { $ref: "#/components/schemas/WorklogImage" }
+            materials:
+              type: array
+              items: { $ref: "#/components/schemas/WorklogMaterial" }
+
+    WorklogInput:
+      type: object
+      required: [title, serviceType]
+      properties:
+        title: { type: string }
+        customerName: { type: string }
+        customerPhone: { type: string }
+        carMake: { type: string }
+        carModel: { type: string }
+        carPlate: { type: string }
+        carYear: { type: string, nullable: true }
+        serviceType: { type: string, description: "Faol xizmat nomi bilan mos bo'lishi shart" }
+        description: { type: string }
+        startDate: { type: string, nullable: true }
+        endDate: { type: string, nullable: true }
+        price: { oneOf: [{ type: number }, { type: string }] }
+        currency: { $ref: "#/components/schemas/Currency" }
+        status: { type: string, enum: [Jarayonda, Tugallangan] }
+        isPublic: { type: boolean, description: "Faqat super admin" }
+        notes: { type: string }
+        masterId: { type: integer, description: "Faqat super admin" }
+        materials:
+          type: array
+          maxItems: 20
+          description: Faqat super admin; ombor bilan atomar
+          items:
+            type: object
+            required: [productId, quantity]
+            properties:
+              productId: { type: integer }
+              quantity: { oneOf: [{ type: number }, { type: string }] }
+
+    WorklogUpdate:
+      type: object
+      description: Barcha maydonlar ixtiyoriy (partial). Ruxsatlar yaratish bilan bir xil.
+      properties:
+        title: { type: string }
+        customerName: { type: string }
+        customerPhone: { type: string }
+        carMake: { type: string }
+        carModel: { type: string }
+        carPlate: { type: string }
+        carYear: { type: string, nullable: true }
+        serviceType: { type: string, description: "Faol xizmat nomi bilan mos bo'lishi shart" }
+        description: { type: string }
+        startDate: { type: string, nullable: true }
+        endDate: { type: string, nullable: true }
+        price: { oneOf: [{ type: number }, { type: string }] }
+        currency: { $ref: "#/components/schemas/Currency" }
+        status: { type: string, enum: [Jarayonda, Tugallangan] }
+        isPublic: { type: boolean, description: "Faqat super admin" }
+        notes: { type: string }
+        masterId: { type: integer, description: "Faqat super admin" }
+        materials:
+          type: array
+          maxItems: 20
+          description: Faqat super admin; ombor bilan atomar (avvalgi sarf qaytariladi)
+          items:
+            type: object
+            required: [productId, quantity]
+            properties:
+              productId: { type: integer }
+              quantity: { oneOf: [{ type: number }, { type: string }] }
+
+    WorklogStats:
+      type: object
+      properties:
+        UZS:
+          type: object
+          properties:
+            earnings: { type: number }
+            count: { type: integer }
+        USD:
+          type: object
+          properties:
+            earnings: { type: number }
+            count: { type: integer }
+
+    PublicWorklog:
+      type: object
+      properties:
+        id: { type: integer }
+        title: { type: string }
+        carMake: { type: string }
+        carModel: { type: string }
+        serviceType: { type: string }
+        description: { type: string }
+        startDate: { type: string, nullable: true }
+        endDate: { type: string, nullable: true }
+        masterName: { type: string, nullable: true }
+        images:
+          type: array
+          items: { type: string }
+
+    Debt:
+      type: object
+      properties:
+        id: { type: integer }
+        customerName: { type: string }
+        phone: { type: string }
+        service: { type: string }
+        description: { type: string }
+        debtAmount: { type: number }
+        paidAmount: { type: number }
+        remainingAmount: { type: number }
+        currency: { $ref: "#/components/schemas/Currency" }
+        status: { $ref: "#/components/schemas/Status" }
+        createdAt: { type: string }
+        updatedAt: { type: string }
+        deletedAt: { type: string, nullable: true }
+
+    DebtPayment:
+      type: object
+      properties:
+        id: { type: integer }
+        debtId: { type: integer }
+        amount: { type: number }
+        currency: { $ref: "#/components/schemas/Currency" }
+        note: { type: string }
+        createdBy: { type: integer, nullable: true }
+        createdByUsername: { type: string, nullable: true }
+        createdAt: { type: string }
+
+    DebtDetail:
+      allOf:
+        - $ref: "#/components/schemas/Debt"
+        - type: object
+          properties:
+            payments:
+              type: array
+              items: { $ref: "#/components/schemas/DebtPayment" }
+            audit:
+              type: array
+              items: { $ref: "#/components/schemas/AuditEntry" }
+
+    DebtInput:
+      type: object
+      required: [customerName, debtAmount]
+      properties:
+        customerName: { type: string }
+        phone: { type: string }
+        service: { type: string, description: "Faol xizmat nomi" }
+        description: { type: string }
+        debtAmount: { oneOf: [{ type: number }, { type: string }] }
+        currency: { $ref: "#/components/schemas/Currency" }
+
+    DebtUpdate:
+      allOf:
+        - $ref: "#/components/schemas/DebtInput"
+      description: Barcha maydonlar ixtiyoriy (partial).
+
+    Expense:
+      type: object
+      properties:
+        id: { type: integer }
+        title: { type: string }
+        category: { type: string }
+        supplier: { type: string }
+        masterId: { type: integer, nullable: true }
+        masterName: { type: string, nullable: true }
+        description: { type: string }
+        totalAmount: { type: number }
+        paidAmount: { type: number }
+        remainingAmount: { type: number }
+        currency: { $ref: "#/components/schemas/Currency" }
+        status: { $ref: "#/components/schemas/Status" }
+        expenseDate: { type: string, nullable: true }
+        notes: { type: string }
+        createdAt: { type: string }
+        updatedAt: { type: string }
+        deletedAt: { type: string, nullable: true }
+
+    ExpensePayment:
+      type: object
+      properties:
+        id: { type: integer }
+        expenseId: { type: integer }
+        amount: { type: number }
+        currency: { $ref: "#/components/schemas/Currency" }
+        note: { type: string }
+        createdBy: { type: integer, nullable: true }
+        createdByUsername: { type: string, nullable: true }
+        createdAt: { type: string }
+        voidedAt: { type: string, nullable: true }
+        voidedBy: { type: integer, nullable: true }
+        voidReason: { type: string, nullable: true }
+
+    ExpenseDetail:
+      allOf:
+        - $ref: "#/components/schemas/Expense"
+        - type: object
+          properties:
+            payments:
+              type: array
+              items: { $ref: "#/components/schemas/ExpensePayment" }
+            audit:
+              type: array
+              items: { $ref: "#/components/schemas/AuditEntry" }
+
+    ExpenseInput:
+      type: object
+      required: [title, totalAmount]
+      properties:
+        title: { type: string }
+        category: { type: string }
+        supplier: { type: string }
+        masterId: { type: integer, nullable: true }
+        description: { type: string }
+        totalAmount: { oneOf: [{ type: number }, { type: string }] }
+        currency: { $ref: "#/components/schemas/Currency" }
+        expenseDate: { type: string, nullable: true, example: "2026-01-31" }
+        notes: { type: string }
+
+    ExpenseUpdate:
+      type: object
+      description: Barcha maydonlar ixtiyoriy (partial). To'lov mavjud bo'lsa valyutani o'zgartirib bo'lmaydi.
+      properties:
+        title: { type: string }
+        category: { type: string }
+        supplier: { type: string }
+        masterId: { type: integer, nullable: true }
+        description: { type: string }
+        totalAmount: { oneOf: [{ type: number }, { type: string }] }
+        currency: { $ref: "#/components/schemas/Currency" }
+        expenseDate: { type: string, nullable: true, example: "2026-01-31" }
+        notes: { type: string }
+
+    InventoryProduct:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        type: { type: string, enum: [oil, filter, part] }
+        brand: { type: string }
+        viscosity: { type: string, nullable: true }
+        unit: { type: string, enum: [liter, piece, set, pair, other] }
+        packageSize: { type: string }
+        currentQuantity: { type: number }
+        minimumQuantity: { type: number }
+        costPrice: { type: number }
+        markupAmount: { type: number }
+        salePrice: { type: number }
+        currency: { $ref: "#/components/schemas/Currency" }
+        articul: { type: string, nullable: true }
+        compatibleCar: { type: string, nullable: true }
+        isActive: { type: boolean }
+        createdAt: { type: string }
+        updatedAt: { type: string }
+
+    InventoryProductInput:
+      type: object
+      required: [name, type]
+      properties:
+        name: { type: string }
+        type: { type: string, enum: [oil, filter, part] }
+        brand: { type: string }
+        viscosity: { type: string, nullable: true, description: "Moy uchun majburiy" }
+        unit: { type: string, enum: [liter, piece, set, pair, other] }
+        packageSize: { type: string }
+        initialQuantity: { oneOf: [{ type: number }, { type: string }] }
+        currentQuantity: { oneOf: [{ type: number }, { type: string }], description: "Faqat yaratishda" }
+        minimumQuantity: { oneOf: [{ type: number }, { type: string }] }
+        costPrice: { oneOf: [{ type: number }, { type: string }] }
+        markupAmount: { oneOf: [{ type: number }, { type: string }] }
+        currency: { $ref: "#/components/schemas/Currency" }
+        articul: { type: string, nullable: true }
+        compatibleCar: { type: string, nullable: true }
+        isActive: { type: boolean }
+
+    InventoryProductUpdate:
+      type: object
+      description: >
+        Barcha maydonlar ixtiyoriy (partial). Qoldiq (`currentQuantity`,
+        `initialQuantity`) bu yerda o'zgartirilmaydi — `STOCK_EDIT_FORBIDDEN`;
+        stock-in/consume/adjust ishlatiladi. Harakat tarixi mavjud bo'lsa
+        valyutani o'zgartirib bo'lmaydi (`CURRENCY_LOCKED`).
+      properties:
+        name: { type: string }
+        type: { type: string, enum: [oil, filter, part] }
+        brand: { type: string }
+        viscosity: { type: string, nullable: true }
+        unit: { type: string, enum: [liter, piece, set, pair, other] }
+        packageSize: { type: string }
+        minimumQuantity: { oneOf: [{ type: number }, { type: string }] }
+        costPrice: { oneOf: [{ type: number }, { type: string }] }
+        markupAmount: { oneOf: [{ type: number }, { type: string }] }
+        currency: { $ref: "#/components/schemas/Currency" }
+        articul: { type: string, nullable: true }
+        compatibleCar: { type: string, nullable: true }
+        isActive: { type: boolean }
+
+    InventoryMovement:
+      type: object
+      properties:
+        id: { type: integer }
+        productId: { type: integer, nullable: true }
+        productName: { type: string }
+        productType: { type: string }
+        productUnit: { type: string }
+        movementType: { type: string, enum: [purchase, consumption, adjustment] }
+        quantity: { type: number }
+        beforeQuantity: { type: number }
+        afterQuantity: { type: number }
+        referenceType: { type: string, nullable: true }
+        referenceId: { type: integer, nullable: true }
+        adminId: { type: integer, nullable: true }
+        adminUsername: { type: string, nullable: true }
+        note: { type: string }
+        createdAt: { type: string }
+
+    ProductDetail:
+      type: object
+      properties:
+        product: { $ref: "#/components/schemas/InventoryProduct" }
+        movements:
+          type: array
+          items: { $ref: "#/components/schemas/InventoryMovement" }
+
+    InventoryStats:
+      type: object
+      properties:
+        products: { type: integer }
+        activeProducts: { type: integer }
+        lowStock: { type: integer }
+        valueByCurrency:
+          type: object
+          properties:
+            UZS: { type: number }
+            USD: { type: number }
+
+    CurrencyTotals:
+      type: object
+      properties:
+        UZS: { $ref: "#/components/schemas/CurrencyTotal" }
+        USD: { $ref: "#/components/schemas/CurrencyTotal" }
+
+    CurrencyTotal:
+      type: object
+      properties:
+        total: { type: number }
+        paid: { type: number }
+        remaining: { type: number }
+        count: { type: integer }
+
+    Application:
+      type: object
+      properties:
+        id: { type: integer }
+        fullName: { type: string }
+        phone: { type: string }
+        email: { type: string, nullable: true }
+        username: { type: string }
+        specialty: { type: string }
+        message: { type: string }
+        status: { type: string, enum: [pending, approved, rejected] }
+        rejectionReason: { type: string, nullable: true }
+        createdAt: { type: string }
+        reviewedAt: { type: string, nullable: true }
+        reviewedBy: { type: integer, nullable: true }
+
+    Media:
+      type: object
+      properties:
+        id: { type: integer }
+        filename: { type: string }
+        originalName: { type: string }
+        mime: { type: string }
+        size: { type: integer }
+        url: { type: string }
+        createdAt: { type: string }
+
+    AuditEntry:
+      type: object
+      properties:
+        id: { type: integer }
+        action: { type: string }
+        adminId: { type: integer, nullable: true }
+        adminUsername: { type: string, nullable: true }
+        metadata:
+          type: object
+          additionalProperties: true
+        createdAt: { type: string }
+
+    AuditItem:
+      allOf:
+        - $ref: "#/components/schemas/AuditEntry"
+        - type: object
+          properties:
+            source: { type: string, enum: [debt, expense, inventory] }
+            recordId: { type: integer }
+
+    Dashboard:
+      type: object
+      properties:
+        users: { type: integer }
+        services: { type: integer }
+        worklogs: { type: integer }
+        pendingApplications: { type: integer }
+        debt: { $ref: "#/components/schemas/CurrencyTotals" }
+        expense: { $ref: "#/components/schemas/CurrencyTotals" }
+        inventory: { $ref: "#/components/schemas/InventoryStats" }
+        recentWorklogs:
+          type: array
+          items: { $ref: "#/components/schemas/Worklog" }

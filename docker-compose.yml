@@ -1,0 +1,45 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: avtoservis
+      POSTGRES_USER: avtoservis
+      POSTGRES_PASSWORD: avtoservis
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U avtoservis -d avtoservis"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  app:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "4000:4000"
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      DATABASE_URL: postgresql://avtoservis:avtoservis@db:5432/avtoservis
+      DATABASE_SSL: "false"
+      CLIENT_ORIGIN: ${CLIENT_ORIGIN:-http://localhost:4000}
+      TRUST_PROXY: "false"
+      DATA_DIR: server/data
+      UPLOADS_DIR: server/uploads
+      # Quyidagi uchta qiymatni albatta almashtiring!
+      JWT_SECRET: ${JWT_SECRET:-dev-only-change-me-32-characters-minimum}
+      DEBT_DELETE_PASS_KEY: ${DEBT_DELETE_PASS_KEY:-dev-only-change-me-pass-key}
+      SETUP_SECRET: ${SETUP_SECRET:-dev-only-change-me-setup-secret}
+    volumes:
+      - uploads:/app/server/uploads
+      - appdata:/app/server/data
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  uploads:
+  appdata:

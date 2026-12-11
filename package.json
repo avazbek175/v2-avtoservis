@@ -1,0 +1,32 @@
+{
+  "name": "avtoservis-v2",
+  "version": "2.0.0",
+  "private": true,
+  "description": "AvtoServis v2 - avtoservis boshqaruv tizimi (monorepo)",
+  "workspaces": [
+    "shared",
+    "server",
+    "client"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "concurrently -n api,web -c blue,green \"npm:dev -w @avtoservis/server\" \"npm:dev -w @avtoservis/client\"",
+    "build": "npm run build -w @avtoservis/client",
+    "start": "npm run start -w @avtoservis/server",
+    "test": "npm run test -w @avtoservis/server",
+    "typecheck": "npm run typecheck -w @avtoservis/server && npm run typecheck -w @avtoservis/client",
+    "db:migrate": "npm run db:migrate -w @avtoservis/server",
+    "db:seed": "npm run db:seed -w @avtoservis/server",
+    "setup": "npm run setup -w @avtoservis/server"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "esbuild@0.21.5": true,
+    "@embedded-postgres/windows-x64@18.7.0-beta.19": true
+  }
+}
