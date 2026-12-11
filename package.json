@@ -19,7 +19,8 @@
     "typecheck": "npm run typecheck -w @avtoservis/server && npm run typecheck -w @avtoservis/client",
     "db:migrate": "npm run db:migrate -w @avtoservis/server",
     "db:seed": "npm run db:seed -w @avtoservis/server",
-    "setup": "npm run setup -w @avtoservis/server"
+    "setup": "npm run setup -w @avtoservis/server",
+    "build:server": "npm run build -w @avtoservis/server"
   },
   "devDependencies": {
     "concurrently": "^9.2.1"

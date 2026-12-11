@@ -9,8 +9,8 @@ assertProductionConfig();
 const app = createApp();
 
 if (!process.env.VERCEL) {
-  const server = app.listen(env.PORT, () => {
-    console.log(`[server] AvtoServis v2 listening on http://localhost:${env.PORT} (${env.NODE_ENV})`);
+  const server = app.listen(env.PORT, "0.0.0.0", () => {
+    console.log(`[server] AvtoServis v2 listening on port ${env.PORT} (${env.NODE_ENV})`);
     // Kick startup migration/seed in the background; requests are gated.
     void ensureReady();
   });

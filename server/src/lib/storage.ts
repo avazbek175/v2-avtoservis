@@ -86,13 +86,14 @@ export interface StoredFile {
 }
 
 export function publicUrlForKey(key: string): string {
+  const publicBase = env.API_BASE_URL.replace(/\/$/, "");
   if (key.startsWith(`${PRIVATE_PREFIX}/`)) {
-    return `/api/workimages/${path.basename(key)}`;
+    return `${publicBase}/api/workimages/${path.basename(key)}`;
   }
   if (s3Enabled && env.R2_PUBLIC_BASE_URL) {
     return `${env.R2_PUBLIC_BASE_URL.replace(/\/$/, "")}/${key}`;
   }
-  return `/uploads/${key}`;
+  return `${publicBase}/uploads/${key}`;
 }
 
 export async function saveFile(file: Express.Multer.File, prefix: PublicPrefix | typeof PRIVATE_PREFIX): Promise<StoredFile> {
@@ -151,7 +152,8 @@ export async function deleteStoredFile(objectKey: string | null, url?: string | 
 
   const target = path.join(env.uploadsDir, relative);
   const normalized = path.resolve(target);
-  if (!normalized.startsWith(path.resolve(env.uploadsDir))) return;
+  const root = path.resolve(env.uploadsDir);
+  if (normalized !== root && !normalized.startsWith(`${root}${path.sep}`)) return;
 
   try {
     await fsp.unlink(normalized);
@@ -164,7 +166,8 @@ export async function deleteStoredFile(objectKey: string | null, url?: string | 
 
 export function localPathForObjectKey(objectKey: string): string | null {
   const normalized = path.resolve(path.join(env.uploadsDir, objectKey));
-  if (!normalized.startsWith(path.resolve(env.uploadsDir))) return null;
+  const root = path.resolve(env.uploadsDir);
+  if (normalized !== root && !normalized.startsWith(`${root}${path.sep}`)) return null;
   return normalized;
 }
 

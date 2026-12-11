@@ -34,6 +34,7 @@ const schema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   PORT: intish(4000, 1),
   APP_VERSION: z.string().default("2.0.0"),
+  API_BASE_URL: z.string().default(""),
 
   DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
   DATABASE_SSL: z
@@ -47,6 +48,7 @@ const schema = z.object({
   DB_TRACE_QUERIES: boolish.default(false),
 
   JWT_SECRET: z.string().min(16).optional(),
+  FRONTEND_URL: z.string().optional(),
   CLIENT_ORIGIN: z.string().default("http://localhost:5173"),
   SETUP_SECRET: z.string().min(4).optional(),
   DEBT_DELETE_PASS_KEY: z.string().min(4).optional(),
@@ -107,6 +109,7 @@ function load(): Env {
 
   return {
     ...e,
+    CLIENT_ORIGIN: e.FRONTEND_URL?.trim() || e.CLIENT_ORIGIN,
     isProd,
     isTest: e.NODE_ENV === "test",
     dataDir,
